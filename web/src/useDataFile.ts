@@ -14,7 +14,7 @@ export function useDataFile() {
   const [status, setStatus] = useState<SaveStatus>('saved');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [, setRevision] = useState(0);
+  const [revision, setRevision] = useState(0);
   const handleRef = useRef<FileSystemFileHandle | null>(null);
 
   useEffect(() => {
@@ -81,12 +81,20 @@ export function useDataFile() {
       attempt(async () => {
         if (handleRef.current) await load(handleRef.current);
       }),
-    change: (apply: Parameters<Session['change']>[0]) =>
-      attempt(async () => {
-        const saving = session!.change(apply);
-        setRevision((value) => value + 1);
-        await saving;
-      }),
+    revision,
+    /** Applies a change and starts saving it. Returns why it was refused, or ''. */
+    change: (apply: Parameters<Session['change']>[0]): string => {
+      if (!session) return 'No file is open.';
+      if (session.status === 'conflict') return 'The file changed on disk. Reload it first.';
+      try {
+        // Saving reports through `status`; only the change itself can throw here.
+        void session.change(apply);
+      } catch (cause) {
+        return cause instanceof Error ? cause.message : String(cause);
+      }
+      setRevision((value) => value + 1);
+      return '';
+    },
     retry: () => attempt(async () => session!.retry()),
   };
 }

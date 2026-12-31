@@ -42,6 +42,61 @@ function closeAccount(db: Database, id: number, interest: number, how: 'settled'
   ]);
 }
 
+export interface TransactionInput {
+  reasonId: number | null;
+  change: number;
+  description: string;
+  date: string;
+}
+
+function checkTransaction(input: TransactionInput): void {
+  if (!Number.isInteger(input.change) || input.change === 0) throw new RuleError('Enter an amount above 0.');
+  if (!input.date) throw new RuleError('Pick a date.');
+}
+
+const transactionValues = (input: TransactionInput) => [
+  input.reasonId,
+  input.change,
+  input.description.trim() || null,
+  input.date,
+];
+
+export function addTransaction(db: Database, input: TransactionInput): void {
+  checkTransaction(input);
+  db.run('INSERT INTO TransactionLog (reason_id, change, description, date) VALUES (?, ?, ?, ?)', transactionValues(input));
+}
+
+/** Savings rows are left alone: they change only through their account. */
+export function updateTransaction(db: Database, id: number, input: TransactionInput): void {
+  checkTransaction(input);
+  db.run(
+    "UPDATE TransactionLog SET reason_id = ?, change = ?, description = ?, date = ? WHERE id = ? AND kind = 'normal'",
+    [...transactionValues(input), id],
+  );
+}
+
+export function deleteTransaction(db: Database, id: number): void {
+  db.run("DELETE FROM TransactionLog WHERE id = ? AND kind = 'normal'", [id]);
+}
+
+function reasonLabel(label: string): string {
+  if (!label.trim()) throw new RuleError('Reason cannot be empty.');
+  return label.trim();
+}
+
+export function addReason(db: Database, label: string): void {
+  db.run('INSERT INTO TransactionReason (reason) VALUES (?)', [reasonLabel(label)]);
+}
+
+export function renameReason(db: Database, id: number, label: string): void {
+  db.run('UPDATE TransactionReason SET reason = ? WHERE id = ?', [reasonLabel(label), id]);
+}
+
+/** Its transactions and subscriptions are kept, without a reason. */
+export function deleteReason(db: Database, id: number): void {
+  db.run('DELETE FROM TransactionReason WHERE id = ?', [id]);
+}
+
 export function renewSubscription(db: Database, id: number, date: string): void {
   const sub = findSubscription(db, id);
   if (!sub) throw new RuleError('This subscription no longer exists.');

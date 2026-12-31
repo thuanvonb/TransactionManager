@@ -2,9 +2,22 @@ import initSqlJs, { type Database, type SqlJsStatic } from 'sql.js';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { sumChanges } from '../rules/ledger';
 import { RuleError } from '../rules/savings';
-import { createAccount, deleteAccount, renewAccount, renewSubscription, settleAccount, updateAccount } from './actions';
+import {
+  addReason,
+  addTransaction,
+  createAccount,
+  deleteAccount,
+  deleteReason,
+  deleteTransaction,
+  renameReason,
+  renewAccount,
+  renewSubscription,
+  settleAccount,
+  updateAccount,
+  updateTransaction,
+} from './actions';
 import { openDatabase, transact } from './database';
-import { findAccount, listAccounts, listSubscriptions, listTransactions } from './queries';
+import { findAccount, listAccounts, listReasons, listSubscriptions, listTransactions } from './queries';
 
 let SQL: SqlJsStatic;
 let db: Database;
@@ -68,5 +81,40 @@ describe('renewSubscription', () => {
     renewSubscription(db, 1, '2026-01-31');
     expect(listTransactions(db)).toMatchObject([{ change: -600, description: 'Gym', date: '2026-01-31' }]);
     expect(listSubscriptions(db)[0].nextPaymentDate).toBe('2026-02-28');
+  });
+});
+
+describe('transactions and reasons', () => {
+  const lunch = { reasonId: 1, change: -90, description: '  Lunch ', date: '2026-06-01' };
+
+  it('adds, edits and deletes a transaction', () => {
+    addReason(db, ' Food ');
+    addTransaction(db, lunch);
+    expect(listTransactions(db)).toMatchObject([{ description: 'Lunch', change: -90, reasonId: 1 }]);
+    updateTransaction(db, 1, { ...lunch, change: -95 });
+    expect(total()).toBe(-95);
+    deleteTransaction(db, 1);
+    expect(listTransactions(db)).toEqual([]);
+  });
+
+  it('refuses a zero amount and an empty reason', () => {
+    expect(() => addTransaction(db, { ...lunch, change: 0 })).toThrow(RuleError);
+    expect(() => addReason(db, '   ')).toThrow(RuleError);
+  });
+
+  it('never edits or deletes a savings row directly', () => {
+    createAccount(db, input, true, today);
+    updateTransaction(db, 1, lunch);
+    deleteTransaction(db, 1);
+    expect(listTransactions(db)).toMatchObject([{ change: -1000, kind: 'savings_transfer' }]);
+  });
+
+  it('keeps transactions when their reason is renamed or deleted', () => {
+    addReason(db, 'Food');
+    addTransaction(db, lunch);
+    renameReason(db, 1, 'Meals');
+    expect(listReasons(db)).toEqual([{ id: 1, label: 'Meals' }]);
+    deleteReason(db, 1);
+    expect(listTransactions(db)).toMatchObject([{ reasonId: null, change: -90 }]);
   });
 });

@@ -1,0 +1,141 @@
+import { useMemo, useState } from 'react';
+import { addReason, addTransaction, deleteReason, deleteTransaction, renameReason, updateTransaction } from '../db/actions';
+import { listAccounts, listReasons, listTransactions } from '../db/queries';
+import { getStartingBalance, setStartingBalance } from '../db/settings';
+import { dayLabel, format } from '../format';
+import { Reasons } from '../screens/Reasons';
+import { Settings } from '../screens/Settings';
+import { Transactions } from '../screens/Transactions';
+import type { Session } from '../storage/session';
+import { todayLocal } from '../rules/dates';
+import { balance, savedTotal } from '../rules/ledger';
+import type { Transaction } from '../rules/types';
+import type { useDataFile } from '../useDataFile';
+import { TransactionDrawer } from './TransactionDrawer';
+
+const SCREENS = { transactions: 'Transactions', reasons: 'Reasons', settings: 'Settings' };
+type Screen = keyof typeof SCREENS;
+
+/** Everything shown once a file is open. */
+export function Workspace({ data, session }: { data: ReturnType<typeof useDataFile>; session: Session }) {
+  const [screen, setScreen] = useState<Screen>('transactions');
+  const [drawer, setDrawer] = useState<{ editing?: Transaction }>();
+  const { status, revision, change } = data;
+
+  const records = useMemo(
+    () => ({
+      reasons: listReasons(session.db),
+      transactions: listTransactions(session.db),
+      accounts: listAccounts(session.db),
+      startingBalance: getStartingBalance(session.db),
+    }),
+    // The database changes in place; `revision` says when.
+    [session, revision],
+  );
+  const available = balance(records.startingBalance, records.transactions);
+  const saved = savedTotal(records.accounts);
+
+  const subtitles: Record<Screen, string> = {
+    transactions: `${records.transactions.length} transactions recorded · today is ${dayLabel(todayLocal())}`,
+    reasons: 'Categories used by transactions and subscriptions',
+    settings: 'Application preferences',
+  };
+
+  return (
+    <div className="layout">
+      <aside>
+        <span className="brand">Transactions</span>
+        <nav aria-label="Main">
+          {(Object.keys(SCREENS) as Screen[]).map((key) => (
+            <button key={key} aria-current={screen === key ? 'page' : undefined} onClick={() => setScreen(key)}>
+              {SCREENS[key]}
+            </button>
+          ))}
+        </nav>
+        <div className="totals">
+          <span className="muted">Available balance</span>
+          <strong>{format(available)}</strong>
+          <span className="muted">In savings {format(saved)}</span>
+          <span className="muted">Net worth {format(available + saved)}</span>
+        </div>
+      </aside>
+      <main>
+        <header>
+          <div>
+            <h1>{SCREENS[screen]}</h1>
+            <span className="muted">{subtitles[screen]}</span>
+          </div>
+          <div className="row">
+            <span role="status" className="muted">
+              {status === 'saved' && 'All changes saved.'}
+              {status === 'saving' && 'Saving…'}
+            </span>
+            <button className="primary" onClick={() => setDrawer({})} disabled={status === 'conflict'}>
+              + Add transaction
+            </button>
+          </div>
+        </header>
+        {(status === 'error' || status === 'conflict' || data.error) && (
+          <div className="banner" role="alert">
+            {status === 'error' && (
+              <>
+                <span>Unsaved changes: the file could not be written.</span>
+                <button onClick={data.retry}>Retry save</button>
+              </>
+            )}
+            {status === 'conflict' && (
+              <>
+                <span>The file changed on disk. Reload it; your last change is not saved.</span>
+                <button onClick={data.reload}>Reload file</button>
+              </>
+            )}
+            {data.error && <span>{data.error}</span>}
+          </div>
+        )}
+        <div className="content">
+          {screen === 'transactions' && (
+            <Transactions
+              reasons={records.reasons}
+              transactions={records.transactions}
+              onEdit={(editing) => setDrawer({ editing })}
+              onDelete={(id) => change((db) => deleteTransaction(db, id))}
+            />
+          )}
+          {screen === 'reasons' && (
+            <Reasons
+              reasons={records.reasons}
+              transactions={records.transactions}
+              onAdd={(label) => change((db) => addReason(db, label))}
+              onRename={(id, label) => change((db) => renameReason(db, id, label))}
+              onDelete={(id) => change((db) => deleteReason(db, id))}
+            />
+          )}
+          {screen === 'settings' && (
+            <Settings
+              // Start again from the stored value when another file is opened.
+              key={`${session.name}:${records.startingBalance}`}
+              startingBalance={records.startingBalance}
+              balance={available}
+              fileName={session.name}
+              canSwitch={status === 'saved' && !data.busy}
+              onSave={(amount) => change((db) => setStartingBalance(db, amount))}
+              onOpen={data.openFile}
+              onCreate={data.createFile}
+            />
+          )}
+        </div>
+      </main>
+      {drawer && (
+        <TransactionDrawer
+          editing={drawer.editing}
+          reasons={records.reasons}
+          transactions={records.transactions}
+          onClose={() => setDrawer(undefined)}
+          onSave={(input) =>
+            change((db) => (drawer.editing ? updateTransaction(db, drawer.editing.id, input) : addTransaction(db, input)))
+          }
+        />
+      )}
+    </div>
+  );
+}
