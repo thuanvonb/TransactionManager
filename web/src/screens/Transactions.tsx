@@ -12,6 +12,7 @@ export function Transactions(props: {
   transactions: Transaction[];
   onEdit: (transaction: Transaction) => void;
   onDelete: (id: number) => string;
+  onShowSavings: () => void;
 }) {
   const { reasons, transactions } = props;
   const [query, setQuery] = useState('');
@@ -84,7 +85,7 @@ export function Transactions(props: {
                         <button className="link negative" onClick={() => setDeleting(t)}>Delete</button>
                       </>
                     ) : (
-                      <span className="muted">Savings</span>
+                      <button className="link muted" onClick={props.onShowSavings}>In Savings</button>
                     )}
                   </td>
                 </tr>

@@ -3,11 +3,16 @@ import {
   addReason,
   addSubscription,
   addTransaction,
+  createAccount,
+  deleteAccount,
   deleteReason,
   deleteSubscription,
   deleteTransaction,
   renameReason,
+  renewAccount,
   renewSubscription,
+  settleAccount,
+  updateAccount,
   updateSubscription,
   updateTransaction,
 } from '../db/actions';
@@ -15,18 +20,20 @@ import { listAccounts, listReasons, listSubscriptions, listTransactions } from '
 import { getStartingBalance, setStartingBalance } from '../db/settings';
 import { dayLabel, format } from '../format';
 import { Reasons } from '../screens/Reasons';
+import { Savings } from '../screens/Savings';
 import { Settings } from '../screens/Settings';
 import { Subscriptions } from '../screens/Subscriptions';
 import { Transactions } from '../screens/Transactions';
 import type { Session } from '../storage/session';
 import { todayLocal } from '../rules/dates';
 import { balance, savedTotal } from '../rules/ledger';
+import { canRenew } from '../rules/savings';
 import { dueStatus } from '../rules/subscriptions';
 import type { Transaction } from '../rules/types';
 import type { useDataFile } from '../useDataFile';
 import { TransactionDrawer } from './TransactionDrawer';
 
-const SCREENS = { transactions: 'Transactions', subscriptions: 'Subscriptions', reasons: 'Reasons', settings: 'Settings' };
+const SCREENS = { transactions: 'Transactions', subscriptions: 'Subscriptions', savings: 'Savings', reasons: 'Reasons', settings: 'Settings' };
 type Screen = keyof typeof SCREENS;
 
 /** Everything shown once a file is open. */
@@ -50,9 +57,12 @@ export function Workspace({ data, session }: { data: ReturnType<typeof useDataFi
   const saved = savedTotal(records.accounts);
   const due = records.subscriptions.filter((s) => dueStatus(s.nextPaymentDate, todayLocal()).state !== 'later').length;
 
+  const ready = records.accounts.filter((a) => canRenew(a, todayLocal())).length;
+
   const subtitles: Record<Screen, string> = {
     transactions: `${records.transactions.length} transactions recorded · today is ${dayLabel(todayLocal())}`,
     subscriptions: 'Recurring payments',
+    savings: 'Saving accounts and their interest',
     reasons: 'Categories used by transactions and subscriptions',
     settings: 'Application preferences',
   };
@@ -66,6 +76,7 @@ export function Workspace({ data, session }: { data: ReturnType<typeof useDataFi
             <button key={key} aria-current={screen === key ? 'page' : undefined} onClick={() => setScreen(key)}>
               {SCREENS[key]}
               {key === 'subscriptions' && due > 0 && <small>{due} due</small>}
+              {key === 'savings' && ready > 0 && <small>{ready} ready</small>}
             </button>
           ))}
         </nav>
@@ -116,6 +127,7 @@ export function Workspace({ data, session }: { data: ReturnType<typeof useDataFi
               transactions={records.transactions}
               onEdit={(editing) => setDrawer({ editing })}
               onDelete={(id) => change((db) => deleteTransaction(db, id))}
+              onShowSavings={() => setScreen('savings')}
             />
           )}
           {screen === 'subscriptions' && (
@@ -127,6 +139,18 @@ export function Workspace({ data, session }: { data: ReturnType<typeof useDataFi
               }
               onRenew={(id, date) => change((db) => renewSubscription(db, id, date))}
               onDelete={(id) => change((db) => deleteSubscription(db, id))}
+            />
+          )}
+          {screen === 'savings' && (
+            <Savings
+              accounts={records.accounts}
+              onCreate={(input, take) => change((db) => void createAccount(db, input, take, todayLocal()))}
+              onUpdate={(id, input, interest) => change((db) => updateAccount(db, id, input, interest, todayLocal()))}
+              onSettle={(id, interest) => change((db) => settleAccount(db, id, interest, todayLocal()))}
+              onRenew={(id, interest, dueDate) =>
+                change((db) => void renewAccount(db, id, interest, dueDate, todayLocal()))
+              }
+              onDelete={(id) => change((db) => deleteAccount(db, id))}
             />
           )}
           {screen === 'reasons' && (
