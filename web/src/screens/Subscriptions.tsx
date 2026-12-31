@@ -6,7 +6,7 @@ import { todayLocal } from '../rules/dates';
 import { dueStatus } from '../rules/subscriptions';
 import type { CycleUnit, Reason, Subscription } from '../rules/types';
 
-function status(date: string, today: string): { text: string; tone: string } {
+export function status(date: string, today: string): { text: string; tone: string } {
   const { state, days } = dueStatus(date, today);
   const plural = (count: number) => `${count} ${count === 1 ? 'day' : 'days'}`;
   if (state === 'overdue') return { text: `Overdue ${plural(-days)}`, tone: 'bad' };
@@ -85,7 +85,7 @@ export function Subscriptions(props: {
   );
 }
 
-function Renew(props: {
+export function Renew(props: {
   sub: Subscription;
   today: string;
   onClose: () => void;

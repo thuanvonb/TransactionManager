@@ -19,6 +19,8 @@ import {
 import { listAccounts, listReasons, listSubscriptions, listTransactions } from '../db/queries';
 import { getStartingBalance, setStartingBalance } from '../db/settings';
 import { dayLabel, format } from '../format';
+import { Analytics } from '../screens/Analytics';
+import { Dashboard } from '../screens/Dashboard';
 import { Reasons } from '../screens/Reasons';
 import { Savings } from '../screens/Savings';
 import { Settings } from '../screens/Settings';
@@ -33,12 +35,12 @@ import type { Transaction } from '../rules/types';
 import type { useDataFile } from '../useDataFile';
 import { TransactionDrawer } from './TransactionDrawer';
 
-const SCREENS = { transactions: 'Transactions', subscriptions: 'Subscriptions', savings: 'Savings', reasons: 'Reasons', settings: 'Settings' };
+const SCREENS = { dashboard: 'Dashboard', transactions: 'Transactions', analytics: 'Analytics', subscriptions: 'Subscriptions', savings: 'Savings', reasons: 'Reasons', settings: 'Settings' };
 type Screen = keyof typeof SCREENS;
 
 /** Everything shown once a file is open. */
 export function Workspace({ data, session }: { data: ReturnType<typeof useDataFile>; session: Session }) {
-  const [screen, setScreen] = useState<Screen>('transactions');
+  const [screen, setScreen] = useState<Screen>('dashboard');
   const [drawer, setDrawer] = useState<{ editing?: Transaction }>();
   const { status, revision, change } = data;
 
@@ -60,7 +62,9 @@ export function Workspace({ data, session }: { data: ReturnType<typeof useDataFi
   const ready = records.accounts.filter((a) => canRenew(a, todayLocal())).length;
 
   const subtitles: Record<Screen, string> = {
-    transactions: `${records.transactions.length} transactions recorded · today is ${dayLabel(todayLocal())}`,
+    dashboard: `Today is ${dayLabel(todayLocal())}`,
+    analytics: 'Explore your money across any date range',
+    transactions: `${records.transactions.length} transactions recorded`,
     subscriptions: 'Recurring payments',
     savings: 'Saving accounts and their interest',
     reasons: 'Categories used by transactions and subscriptions',
@@ -121,6 +125,15 @@ export function Workspace({ data, session }: { data: ReturnType<typeof useDataFi
           </div>
         )}
         <div className="content">
+          {screen === 'dashboard' && (
+            <Dashboard
+              {...records}
+              available={available}
+              onRenew={(id, date) => change((db) => renewSubscription(db, id, date))}
+              onShow={setScreen}
+            />
+          )}
+          {screen === 'analytics' && <Analytics {...records} />}
           {screen === 'transactions' && (
             <Transactions
               reasons={records.reasons}
