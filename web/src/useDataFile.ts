@@ -18,6 +18,9 @@ export function useDataFile() {
   const handleRef = useRef<FileSystemFileHandle | null>(null);
 
   useEffect(() => {
+    // Load early, so that the page keeps working if the server stops later.
+    // A failure is reported when a file is opened.
+    loadSqlite().catch(() => {});
     recallHandle().then(setLastHandle, () => {});
   }, []);
 

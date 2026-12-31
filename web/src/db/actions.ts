@@ -1,0 +1,114 @@
+/** Changes that touch more than one row. Call them inside `transact`. */
+import type { Database } from 'sql.js';
+import { canRenew, checkAccount, checkInterest, RuleError, type AccountInput } from '../rules/savings';
+import { nextPaymentAfter } from '../rules/subscriptions';
+import type { SavingAccount, TransactionKind } from '../rules/types';
+import { findAccount, findSubscription } from './queries';
+
+function lastId(db: Database): number {
+  return Number(db.exec('SELECT last_insert_rowid()')[0].values[0][0]);
+}
+
+function addSavingsRow(db: Database, kind: TransactionKind, change: number, label: string, date: string): number {
+  db.run('INSERT INTO TransactionLog (reason_id, change, description, date, kind) VALUES (NULL, ?, ?, ?, ?)', [
+    change,
+    label,
+    date,
+    kind,
+  ]);
+  return lastId(db);
+}
+
+function openAccount(db: Database, id: number): SavingAccount {
+  const account = findAccount(db, id);
+  if (!account || account.closedDate !== null) throw new RuleError('This account is no longer open.');
+  return account;
+}
+
+function insertAccount(db: Database, input: AccountInput, transferTxnId: number | null): number {
+  db.run(
+    'INSERT INTO SavingAccount (label, principal, opened_date, due_date, transfer_txn_id) VALUES (?, ?, ?, ?, ?)',
+    [input.label.trim(), input.principal, input.openedDate, input.dueDate, transferTxnId],
+  );
+  return lastId(db);
+}
+
+function closeAccount(db: Database, id: number, interest: number, how: 'settled' | 'renewed', today: string): void {
+  db.run('UPDATE SavingAccount SET interest = ?, closed_date = ?, closed_how = ? WHERE id = ?', [
+    interest,
+    today,
+    how,
+    id,
+  ]);
+}
+
+export function renewSubscription(db: Database, id: number, date: string): void {
+  const sub = findSubscription(db, id);
+  if (!sub) throw new RuleError('This subscription no longer exists.');
+  db.run('INSERT INTO TransactionLog (reason_id, change, description, date) VALUES (?, ?, ?, ?)', [
+    sub.reasonId,
+    -Math.abs(sub.amount),
+    sub.name,
+    date,
+  ]);
+  db.run('UPDATE Subscription SET next_payment_date = ? WHERE id = ?', [
+    nextPaymentAfter(date, sub.cycleValue, sub.cycleUnit),
+    id,
+  ]);
+}
+
+/** `takeFromBalance` is off for money saved before tracking started. */
+export function createAccount(db: Database, input: AccountInput, takeFromBalance: boolean, today: string): number {
+  checkAccount(input, today);
+  const transfer = takeFromBalance
+    ? addSavingsRow(db, 'savings_transfer', -input.principal, input.label.trim(), input.openedDate)
+    : null;
+  return insertAccount(db, input, transfer);
+}
+
+export function updateAccount(db: Database, id: number, input: AccountInput, interest: number, today: string): void {
+  const account = openAccount(db, id);
+  checkAccount(input, today);
+  checkInterest(interest, input.principal);
+  const label = input.label.trim();
+  db.run(
+    'UPDATE SavingAccount SET label = ?, principal = ?, interest = ?, opened_date = ?, due_date = ? WHERE id = ?',
+    [label, input.principal, interest, input.openedDate, input.dueDate, id],
+  );
+  if (account.transferTxnId !== null) {
+    db.run('UPDATE TransactionLog SET change = ?, description = ?, date = ? WHERE id = ?', [
+      -input.principal,
+      label,
+      input.openedDate,
+      account.transferTxnId,
+    ]);
+  }
+}
+
+/** Returns the principal to the balance and records the interest or loss. */
+export function settleAccount(db: Database, id: number, interest: number, today: string): void {
+  const account = openAccount(db, id);
+  checkInterest(interest, account.principal);
+  addSavingsRow(db, 'savings_transfer', account.principal, account.label, today);
+  if (interest !== 0) addSavingsRow(db, 'savings_interest', interest, account.label, today);
+  closeAccount(db, id, interest, 'settled', today);
+}
+
+/** Adds the interest to the principal in a new account. The balance does not change. */
+export function renewAccount(db: Database, id: number, interest: number, dueDate: string, today: string): number {
+  const account = openAccount(db, id);
+  if (!canRenew(account, today)) throw new RuleError('This account is not due yet.');
+  checkInterest(interest, account.principal);
+  if (!dueDate || dueDate <= today) throw new RuleError('The new settlement date must be after today.');
+  const principal = account.principal + interest;
+  if (principal <= 0) throw new RuleError('Nothing is left to renew. Settle instead.');
+  closeAccount(db, id, interest, 'renewed', today);
+  return insertAccount(db, { label: account.label, principal, openedDate: today, dueDate }, null);
+}
+
+/** Removes the account and the transfer that funded it, without cashing it in. */
+export function deleteAccount(db: Database, id: number): void {
+  const account = openAccount(db, id);
+  db.run('DELETE FROM SavingAccount WHERE id = ?', [id]);
+  if (account.transferTxnId !== null) db.run('DELETE FROM TransactionLog WHERE id = ?', [account.transferTxnId]);
+}
