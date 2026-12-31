@@ -22,13 +22,15 @@ No build step is required — run directly with Python. The app launches maximiz
 ## Web app
 
 `web/` is a React and TypeScript port that reads and writes the same SQLite file in desktop Chrome or Edge.
-See `docs/web-app-plan.md`.
+See `plans/web-app-plan.md`.
+GitHub Pages serves `docs/`, which is generated: never edit it or put other files there.
 
 ```bash
 ./run_web.bat                 # build and serve on http://localhost:5173
 npm --prefix web run dev      # development server, same address
 npm --prefix web test         # unit tests
 npm --prefix web run build    # type-check and build
+npm --prefix web run build:pages   # rebuild docs/ for GitHub Pages, then commit it
 ```
 
 The web app upgrades the file to schema version 1 (`TransactionLog.kind`, `SavingAccount`), downloading a backup
