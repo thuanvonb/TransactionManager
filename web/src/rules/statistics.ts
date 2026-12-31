@@ -1,9 +1,10 @@
-/** Totals and averages over all recorded history, by year or by calendar month. */
+/** Sums or averages over all recorded history, by year or by month. */
 import { incomeMonth, monthOf } from './dates';
 import { cashFlows, reasonName } from './ledger';
 import type { Reason, Transaction } from './types';
 
 export type StatsMode = 'year' | 'month';
+export type StatsAgg = 'sum' | 'average';
 
 export interface Amounts {
   income: number;
@@ -11,12 +12,14 @@ export interface Amounts {
   net: number;
 }
 
-export interface PeriodRow extends Amounts {
-  /** A year (YYYY), a month (YYYY-MM), or a calendar month number (01 to 12). */
+export interface PeriodRow {
+  /** A year (YYYY) or a month (YYYY-MM). */
   key: string;
-  /** How many months (for a year) or years (for a calendar month) the row averages. */
-  count: number;
   upcoming: boolean;
+  /** How many months a yearly average covers, when that is less than 12. */
+  partial: number | null;
+  /** null in an average over nothing but upcoming months. */
+  amounts: Amounts | null;
 }
 
 export interface ReasonRow {
@@ -32,9 +35,8 @@ export interface ReasonGrid {
 
 export interface Statistics {
   net: PeriodRow[];
+  /** The sum over everything, or the average month up to now. */
   netTotal: Amounts;
-  averages: PeriodRow[];
-  averageTotal: Amounts;
   /** The reason tables' columns: the last three years (null when there are fewer), or 01 to 12. */
   columns: (string | null)[];
   expenses: ReasonGrid;
@@ -66,6 +68,7 @@ export function statistics(
   transactions: Transaction[],
   reasons: Reason[],
   mode: StatsMode,
+  agg: StatsAgg,
   today: string,
 ): Statistics {
   const entries: Entry[] = cashFlows(transactions).map((t) => ({
@@ -74,9 +77,10 @@ export function statistics(
     amount: Math.abs(t.change),
     label: reasonName(t, reasons),
   }));
+  const average = agg === 'average';
   const current = monthOf(today);
   const months = [...new Set(entries.map((e) => e.month))].sort();
-  /** Upcoming months are left out of every average. */
+  /** Upcoming months are left out of every average and of the reason tables. */
   const done = months.filter((m) => m <= current);
   const doneEntries = entries.filter((e) => e.month <= current);
   const years = [...new Set(months.map((m) => m.slice(0, 4)))];
@@ -85,31 +89,20 @@ export function statistics(
     const wanted = new Set(keys);
     return entries.filter((e) => wanted.has(e.month));
   };
-  const row = (key: string, keys: string[], divisor: number, count: number): PeriodRow => ({
-    key,
-    count,
-    upcoming: keys.every((m) => m > current),
-    ...amounts(within(keys), divisor),
-  });
 
   const net = (mode === 'year' ? years : months)
-    .map((key) => {
-      const keys = mode === 'year' ? months.filter((m) => m.startsWith(key)) : [key];
-      return row(key, keys, 1, keys.length);
+    .map((key): PeriodRow => {
+      const all = mode === 'year' ? months.filter((m) => m.startsWith(key)) : [key];
+      const keys = average ? all.filter((m) => m <= current) : all;
+      const perMonth = average && mode === 'year';
+      return {
+        key,
+        upcoming: all.every((m) => m > current),
+        partial: perMonth && keys.length < 12 ? keys.length : null,
+        amounts: keys.length ? amounts(within(keys), perMonth ? keys.length : 1) : null,
+      };
     })
     .reverse();
-
-  const averages =
-    mode === 'year'
-      ? doneYears
-          .map((year) => {
-            const keys = done.filter((m) => m.startsWith(year));
-            return row(year, keys, keys.length, keys.length);
-          })
-          .reverse()
-      : CALENDAR.map((number) => ({ number, keys: done.filter((m) => m.slice(5, 7) === number) }))
-          .filter(({ keys }) => keys.length > 0)
-          .map(({ number, keys }) => row(number, keys, keys.length, keys.length));
 
   const lastYears: (string | null)[] = doneYears.slice(-3);
   while (lastYears.length < 3) lastYears.unshift(null);
@@ -120,30 +113,29 @@ export function statistics(
 
   const grid = (income: boolean): ReasonGrid => {
     const mine = doneEntries.filter((e) => e.income === income);
-    const average = (list: Entry[], keys: string[]) => {
-      if (!keys.length) return null;
+    const sum = (list: Entry[], keys: string[]) => {
       const wanted = new Set(keys);
-      return list.reduce((sum, e) => (wanted.has(e.month) ? sum + e.amount : sum), 0) / keys.length;
+      return list.reduce((total, e) => (wanted.has(e.month) ? total + e.amount : total), 0);
     };
+    const value = (list: Entry[], keys: string[]) =>
+      keys.length ? sum(list, keys) / (average ? keys.length : 1) : null;
     const rows = [...new Set(mine.map((e) => e.label))].map((label) => {
       const list = mine.filter((e) => e.label === label);
-      const values = columnMonths.map((keys) => average(list, keys));
+      const values = columnMonths.map((keys) => value(list, keys));
       // Largest first: in the latest year, or over everything.
-      const order = (mode === 'year' ? values[values.length - 1] : average(list, done)) ?? 0;
+      const order = mode === 'year' ? (values[values.length - 1] ?? 0) : sum(list, done);
       return { label, values, order };
     });
     rows.sort((a, b) => b.order - a.order);
     return {
       rows: rows.map(({ label, values }) => ({ label, values })),
-      totals: columnMonths.map((keys) => average(mine, keys)),
+      totals: columnMonths.map((keys) => value(mine, keys)),
     };
   };
 
   return {
     net,
-    netTotal: amounts(entries, 1),
-    averages,
-    averageTotal: amounts(doneEntries, done.length),
+    netTotal: average ? amounts(doneEntries, done.length) : amounts(entries, 1),
     columns,
     expenses: grid(false),
     income: grid(true),

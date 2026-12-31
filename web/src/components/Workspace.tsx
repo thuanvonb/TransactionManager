@@ -64,7 +64,7 @@ export function Workspace({ data, session }: { data: ReturnType<typeof useDataFi
 
   const subtitles: Record<Screen, string> = {
     dashboard: `Today is ${dayLabel(todayLocal())}`,
-    statistics: 'Totals and averages by year or month',
+    statistics: 'Sums and averages by year or month',
     analytics: 'Explore your money across any date range',
     transactions: `${records.transactions.length} transactions recorded`,
     subscriptions: 'Recurring payments',

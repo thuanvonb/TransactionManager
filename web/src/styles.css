@@ -119,7 +119,6 @@ input.amount { min-height: 56px; font-size: 28px; font-weight: 700; }
 .days small { font-size: 11px; }
 .days strong { font-size: 17px; }
 
-.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 18px; align-items: start; }
 .table-heading { display: flex; flex-direction: column; gap: 2px; padding: 16px 20px 12px; }
 .scroll.tall { max-height: 560px; overflow: auto; }
 .tall th { position: sticky; top: 0; }

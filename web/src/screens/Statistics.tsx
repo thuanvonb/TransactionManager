@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { format, monthLabel, signed } from '../format';
 import { todayLocal } from '../rules/dates';
-import { statistics, type Amounts, type PeriodRow, type ReasonGrid, type StatsMode } from '../rules/statistics';
+import { statistics, type Amounts, type ReasonGrid, type StatsAgg, type StatsMode } from '../rules/statistics';
 import type { Reason, Transaction } from '../rules/types';
 
 const MONTH_NAMES = [
@@ -9,77 +9,90 @@ const MONTH_NAMES = [
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 const MODES: [StatsMode, string][] = [['year', 'Year-wise'], ['month', 'Month-wise']];
+const AGGS: [StatsAgg, string][] = [['sum', 'Sum'], ['average', 'Average']];
 
 const money = (value: number) => format(Math.round(value));
 const cell = (value: number | null) => (value === null ? '—' : money(value));
-const plural = (count: number, unit: string) => `${count} ${unit}${count === 1 ? '' : 's'}`;
 
 export function Statistics(props: { transactions: Transaction[]; reasons: Reason[] }) {
   const [mode, setMode] = useState<StatsMode>('year');
+  const [agg, setAgg] = useState<StatsAgg>('sum');
   const today = todayLocal();
   const stats = useMemo(
-    () => statistics(props.transactions, props.reasons, mode, today),
-    [props.transactions, props.reasons, mode, today],
+    () => statistics(props.transactions, props.reasons, mode, agg, today),
+    [props.transactions, props.reasons, mode, agg, today],
   );
   const yearly = mode === 'year';
-
-  const netLabel = (row: PeriodRow) => ({
-    label: yearly ? row.key : monthLabel(row.key),
-    tag: row.upcoming ? 'upcoming' : '',
-  });
-  const averageLabel = (row: PeriodRow) =>
-    yearly
-      ? { label: row.key, tag: row.count < 12 ? plural(row.count, 'month') : '' }
-      : { label: MONTH_NAMES[Number(row.key) - 1], tag: plural(row.count, 'year') };
+  const average = agg === 'average';
 
   const columns = stats.columns.map((column, i) =>
     yearly ? (column ?? '—') : MONTH_NAMES[i].slice(0, 3),
   );
-  const note = yearly
-    ? 'Average per month in each year, including months with nothing. Largest in the latest year first.'
-    : 'Each calendar month averaged across the years recorded. Largest overall first. Scroll sideways for all months.';
+  const netNote = !average
+    ? 'Income dated on or after the 25th counts toward the following month.'
+    : yearly
+      ? 'A typical month in each year. Upcoming months are left out.'
+      : 'Each row is one month. The bottom row is the average month, without upcoming ones.';
+  const reasonNote = [
+    yearly
+      ? `${average ? 'Average per month in each year, including months with nothing.' : 'Total for each year.'} Largest in the latest year first.`
+      : `${average ? 'Average per year for each calendar month.' : 'All years added together for each calendar month.'} Scroll sideways for all months.`,
+    'Upcoming months are left out.',
+  ].join(' ');
+  const reasonTitle = (what: 'expenses' | 'income') =>
+    `${average ? 'Average' : 'Total'} ${what} by reason${yearly ? '' : ', by calendar month'}`;
+  const totalLabel = !average ? 'Total' : yearly ? 'Per month' : 'Per year';
 
   return (
     <>
       <div className="between">
-        <div className="segmented" role="group" aria-label="Group by">
-          {MODES.map(([key, label]) => (
-            <button key={key} aria-pressed={mode === key} onClick={() => setMode(key)}>{label}</button>
-          ))}
-        </div>
-        <span className="muted">All recorded history</span>
+        <Switch label="Group by" options={MODES} value={mode} onChange={setMode} />
+        <Switch label="Show as" options={AGGS} value={agg} onChange={setAgg} />
       </div>
-      <div className="pair">
-        <PeriodTable
-          title={yearly ? 'Net by year' : 'Net by month'}
-          note="Income dated on or after the 25th counts toward the following month."
-          headings={[yearly ? 'Year' : 'Month', 'Income', 'Expenses', 'Net']}
-          rows={stats.net.map((row) => ({ ...row, ...netLabel(row) }))}
-          total={{ label: 'Total', ...stats.netTotal }}
-        />
-        <PeriodTable
-          title={yearly ? 'Average per month, by year' : 'Average by calendar month'}
-          note={`${yearly ? 'What a typical month looked like in each year.' : 'Each month averaged across the years recorded.'} Upcoming months are left out.`}
-          headings={[yearly ? 'Year' : 'Calendar month', 'Avg income', 'Avg spending', 'Avg net']}
-          rows={stats.averages.map((row) => ({ ...row, ...averageLabel(row) }))}
-          total={{ label: yearly ? 'All years' : 'All months', ...stats.averageTotal }}
-        />
-      </div>
+      <PeriodTable
+        title={!yearly ? 'Net by month' : average ? 'Average monthly net by year' : 'Net by year'}
+        note={netNote}
+        heading={yearly ? 'Year' : 'Month'}
+        rows={stats.net.map((row) => ({
+          key: row.key,
+          label: yearly ? row.key : monthLabel(row.key),
+          tag: row.upcoming ? 'upcoming' : row.partial === null ? '' : `${row.partial} month${row.partial === 1 ? '' : 's'}`,
+          amounts: row.amounts,
+        }))}
+        total={{ label: average ? 'Per month' : 'Total', amounts: stats.netTotal }}
+      />
       <ReasonTable
-        title={yearly ? 'Average monthly expenses by reason' : 'Expenses by reason, average per calendar month'}
-        note={note}
+        title={reasonTitle('expenses')}
+        note={reasonNote}
         columns={columns}
         grid={stats.expenses}
+        totalLabel={totalLabel}
         change={yearly}
       />
       <ReasonTable
-        title={yearly ? 'Average monthly income by reason' : 'Income by reason, average per calendar month'}
-        note={note}
+        title={reasonTitle('income')}
+        note={reasonNote}
         columns={columns}
         grid={stats.income}
+        totalLabel={totalLabel}
         change={yearly}
       />
     </>
+  );
+}
+
+function Switch<T extends string>(props: {
+  label: string;
+  options: [T, string][];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div className="segmented" role="group" aria-label={props.label}>
+      {props.options.map(([key, label]) => (
+        <button key={key} aria-pressed={props.value === key} onClick={() => props.onChange(key)}>{label}</button>
+      ))}
+    </div>
   );
 }
 
@@ -95,17 +108,24 @@ function Heading({ title, note }: { title: string; note: string }) {
 function PeriodTable(props: {
   title: string;
   note: string;
-  headings: string[];
-  rows: (Amounts & { key: string; label: string; tag: string })[];
-  total: Amounts & { label: string };
+  heading: string;
+  rows: { key: string; label: string; tag: string; amounts: Amounts | null }[];
+  total: { label: string; amounts: Amounts };
 }) {
-  const cells = (amounts: Amounts) => (
-    <>
-      <td className="number">{money(amounts.income)}</td>
-      <td className="number">{money(amounts.expenses)}</td>
-      <td className={`number strong ${amounts.net < 0 ? 'negative' : 'positive'}`}>{signed(Math.round(amounts.net))}</td>
-    </>
-  );
+  const cells = (amounts: Amounts | null) =>
+    amounts === null ? (
+      <>
+        <td className="number">—</td>
+        <td className="number">—</td>
+        <td className="number">—</td>
+      </>
+    ) : (
+      <>
+        <td className="number">{money(amounts.income)}</td>
+        <td className="number">{money(amounts.expenses)}</td>
+        <td className={`number strong ${amounts.net < 0 ? 'negative' : 'positive'}`}>{signed(Math.round(amounts.net))}</td>
+      </>
+    );
   return (
     <section className="card flush">
       <Heading title={props.title} note={props.note} />
@@ -113,9 +133,10 @@ function PeriodTable(props: {
         <table>
           <thead>
             <tr>
-              {props.headings.map((heading, i) => (
-                <th key={heading} className={i ? 'number' : ''}>{heading}</th>
-              ))}
+              <th>{props.heading}</th>
+              <th className="number">Income</th>
+              <th className="number">Expenses</th>
+              <th className="number">Net</th>
             </tr>
           </thead>
           <tbody>
@@ -125,14 +146,14 @@ function PeriodTable(props: {
                   {row.label}
                   {row.tag && <small className="muted tag">{row.tag}</small>}
                 </td>
-                {cells(row)}
+                {cells(row.amounts)}
               </tr>
             ))}
           </tbody>
           <tfoot>
             <tr>
               <td>{props.total.label}</td>
-              {cells(props.total)}
+              {cells(props.total.amounts)}
             </tr>
           </tfoot>
         </table>
@@ -154,6 +175,7 @@ function ReasonTable(props: {
   note: string;
   columns: string[];
   grid: ReasonGrid;
+  totalLabel: string;
   change: boolean;
 }) {
   const cells = (values: (number | null)[]) => (
@@ -188,7 +210,7 @@ function ReasonTable(props: {
           </tbody>
           <tfoot>
             <tr>
-              <td>Total</td>
+              <td>{props.totalLabel}</td>
               {cells(props.grid.totals)}
             </tr>
           </tfoot>
