@@ -78,12 +78,12 @@ export function Dashboard(props: {
           {props.subscriptions.slice(0, 4).map((sub) => {
             const chip = status(sub.nextPaymentDate, today);
             return (
-              <div className="between item" key={sub.id}>
-                <div>
-                  <div className="strong">{sub.name}</div>
+              <div className="item" key={sub.id}>
+                <div className="item-name">
+                  <span className="strong">{sub.name}</span>
                   <span className={`chip ${chip.tone}`}>{chip.text}</span>
                 </div>
-                <div className="row">
+                <div className="item-side">
                   <strong>-{format(sub.amount)}</strong>
                   <button onClick={() => setRenewing(sub)}>Renew</button>
                 </div>
