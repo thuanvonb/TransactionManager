@@ -4,16 +4,19 @@ import { sumChanges } from '../rules/ledger';
 import { RuleError } from '../rules/savings';
 import {
   addReason,
+  addSubscription,
   addTransaction,
   createAccount,
   deleteAccount,
   deleteReason,
+  deleteSubscription,
   deleteTransaction,
   renameReason,
   renewAccount,
   renewSubscription,
   settleAccount,
   updateAccount,
+  updateSubscription,
   updateTransaction,
 } from './actions';
 import { openDatabase, transact } from './database';
@@ -116,5 +119,28 @@ describe('transactions and reasons', () => {
     expect(listReasons(db)).toEqual([{ id: 1, label: 'Meals' }]);
     deleteReason(db, 1);
     expect(listTransactions(db)).toMatchObject([{ reasonId: null, change: -90 }]);
+  });
+});
+
+describe('subscriptions', () => {
+  const gym = {
+    name: ' Gym ', description: '', amount: 600, nextPaymentDate: '2026-07-01',
+    cycleValue: 1, cycleUnit: 'months' as const, reasonId: null,
+  };
+
+  it('adds, edits and deletes, keeping past payments', () => {
+    addSubscription(db, gym);
+    updateSubscription(db, 1, { ...gym, amount: 700, cycleValue: 10, cycleUnit: 'days' });
+    expect(listSubscriptions(db)).toMatchObject([{ name: 'Gym', amount: 700, cycleValue: 10, cycleUnit: 'days' }]);
+    renewSubscription(db, 1, '2026-07-01');
+    deleteSubscription(db, 1);
+    expect(listSubscriptions(db)).toEqual([]);
+    expect(total()).toBe(-700);
+  });
+
+  it('refuses a missing name, amount or cycle', () => {
+    for (const bad of [{ name: ' ' }, { amount: 0 }, { cycleValue: 0 }, { nextPaymentDate: '' }]) {
+      expect(() => addSubscription(db, { ...gym, ...bad })).toThrow(RuleError);
+    }
   });
 });

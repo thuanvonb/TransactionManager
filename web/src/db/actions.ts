@@ -2,7 +2,7 @@
 import type { Database } from 'sql.js';
 import { canRenew, checkAccount, checkInterest, RuleError, type AccountInput } from '../rules/savings';
 import { nextPaymentAfter } from '../rules/subscriptions';
-import type { SavingAccount, TransactionKind } from '../rules/types';
+import type { SavingAccount, Subscription, TransactionKind } from '../rules/types';
 import { findAccount, findSubscription } from './queries';
 
 function lastId(db: Database): number {
@@ -95,6 +95,48 @@ export function renameReason(db: Database, id: number, label: string): void {
 /** Its transactions and subscriptions are kept, without a reason. */
 export function deleteReason(db: Database, id: number): void {
   db.run('DELETE FROM TransactionReason WHERE id = ?', [id]);
+}
+
+export type SubscriptionInput = Omit<Subscription, 'id'>;
+
+function subscriptionValues(input: SubscriptionInput) {
+  if (!input.name.trim() || !Number.isInteger(input.amount) || input.amount <= 0) {
+    throw new RuleError('Enter a name and an amount above 0.');
+  }
+  if (!input.nextPaymentDate) throw new RuleError('Pick the next payment date.');
+  if (!Number.isInteger(input.cycleValue) || input.cycleValue < 1) {
+    throw new RuleError('Repeat every 1 or more.');
+  }
+  return [
+    input.name.trim(),
+    input.description.trim() || null,
+    input.amount,
+    input.nextPaymentDate,
+    input.cycleValue,
+    input.cycleUnit,
+    input.reasonId,
+  ];
+}
+
+export function addSubscription(db: Database, input: SubscriptionInput): void {
+  db.run(
+    `INSERT INTO Subscription (name, description, amount, next_payment_date, cycle_value, cycle_unit, reason_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    subscriptionValues(input),
+  );
+}
+
+export function updateSubscription(db: Database, id: number, input: SubscriptionInput): void {
+  db.run(
+    `UPDATE Subscription SET name = ?, description = ?, amount = ?, next_payment_date = ?,
+     cycle_value = ?, cycle_unit = ?, reason_id = ? WHERE id = ?`,
+    [...subscriptionValues(input), id],
+  );
+}
+
+/** Past payments stay in the log. */
+export function deleteSubscription(db: Database, id: number): void {
+  db.run('DELETE FROM Subscription WHERE id = ?', [id]);
 }
 
 export function renewSubscription(db: Database, id: number, date: string): void {

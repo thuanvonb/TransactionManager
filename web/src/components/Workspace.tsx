@@ -1,19 +1,32 @@
 import { useMemo, useState } from 'react';
-import { addReason, addTransaction, deleteReason, deleteTransaction, renameReason, updateTransaction } from '../db/actions';
-import { listAccounts, listReasons, listTransactions } from '../db/queries';
+import {
+  addReason,
+  addSubscription,
+  addTransaction,
+  deleteReason,
+  deleteSubscription,
+  deleteTransaction,
+  renameReason,
+  renewSubscription,
+  updateSubscription,
+  updateTransaction,
+} from '../db/actions';
+import { listAccounts, listReasons, listSubscriptions, listTransactions } from '../db/queries';
 import { getStartingBalance, setStartingBalance } from '../db/settings';
 import { dayLabel, format } from '../format';
 import { Reasons } from '../screens/Reasons';
 import { Settings } from '../screens/Settings';
+import { Subscriptions } from '../screens/Subscriptions';
 import { Transactions } from '../screens/Transactions';
 import type { Session } from '../storage/session';
 import { todayLocal } from '../rules/dates';
 import { balance, savedTotal } from '../rules/ledger';
+import { dueStatus } from '../rules/subscriptions';
 import type { Transaction } from '../rules/types';
 import type { useDataFile } from '../useDataFile';
 import { TransactionDrawer } from './TransactionDrawer';
 
-const SCREENS = { transactions: 'Transactions', reasons: 'Reasons', settings: 'Settings' };
+const SCREENS = { transactions: 'Transactions', subscriptions: 'Subscriptions', reasons: 'Reasons', settings: 'Settings' };
 type Screen = keyof typeof SCREENS;
 
 /** Everything shown once a file is open. */
@@ -27,6 +40,7 @@ export function Workspace({ data, session }: { data: ReturnType<typeof useDataFi
       reasons: listReasons(session.db),
       transactions: listTransactions(session.db),
       accounts: listAccounts(session.db),
+      subscriptions: listSubscriptions(session.db),
       startingBalance: getStartingBalance(session.db),
     }),
     // The database changes in place; `revision` says when.
@@ -34,9 +48,11 @@ export function Workspace({ data, session }: { data: ReturnType<typeof useDataFi
   );
   const available = balance(records.startingBalance, records.transactions);
   const saved = savedTotal(records.accounts);
+  const due = records.subscriptions.filter((s) => dueStatus(s.nextPaymentDate, todayLocal()).state !== 'later').length;
 
   const subtitles: Record<Screen, string> = {
     transactions: `${records.transactions.length} transactions recorded · today is ${dayLabel(todayLocal())}`,
+    subscriptions: 'Recurring payments',
     reasons: 'Categories used by transactions and subscriptions',
     settings: 'Application preferences',
   };
@@ -49,6 +65,7 @@ export function Workspace({ data, session }: { data: ReturnType<typeof useDataFi
           {(Object.keys(SCREENS) as Screen[]).map((key) => (
             <button key={key} aria-current={screen === key ? 'page' : undefined} onClick={() => setScreen(key)}>
               {SCREENS[key]}
+              {key === 'subscriptions' && due > 0 && <small>{due} due</small>}
             </button>
           ))}
         </nav>
@@ -99,6 +116,17 @@ export function Workspace({ data, session }: { data: ReturnType<typeof useDataFi
               transactions={records.transactions}
               onEdit={(editing) => setDrawer({ editing })}
               onDelete={(id) => change((db) => deleteTransaction(db, id))}
+            />
+          )}
+          {screen === 'subscriptions' && (
+            <Subscriptions
+              subscriptions={records.subscriptions}
+              reasons={records.reasons}
+              onSave={(input, id) =>
+                change((db) => (id === undefined ? addSubscription(db, input) : updateSubscription(db, id, input)))
+              }
+              onRenew={(id, date) => change((db) => renewSubscription(db, id, date))}
+              onDelete={(id) => change((db) => deleteSubscription(db, id))}
             />
           )}
           {screen === 'reasons' && (
