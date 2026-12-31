@@ -24,6 +24,7 @@ import { Dashboard } from '../screens/Dashboard';
 import { Reasons } from '../screens/Reasons';
 import { Savings } from '../screens/Savings';
 import { Settings } from '../screens/Settings';
+import { Statistics } from '../screens/Statistics';
 import { Subscriptions } from '../screens/Subscriptions';
 import { Transactions } from '../screens/Transactions';
 import type { Session } from '../storage/session';
@@ -35,7 +36,7 @@ import type { Transaction } from '../rules/types';
 import type { useDataFile } from '../useDataFile';
 import { TransactionDrawer } from './TransactionDrawer';
 
-const SCREENS = { dashboard: 'Dashboard', transactions: 'Transactions', analytics: 'Analytics', subscriptions: 'Subscriptions', savings: 'Savings', reasons: 'Reasons', settings: 'Settings' };
+const SCREENS = { dashboard: 'Dashboard', transactions: 'Transactions', analytics: 'Analytics', statistics: 'Statistics', subscriptions: 'Subscriptions', savings: 'Savings', reasons: 'Reasons', settings: 'Settings' };
 type Screen = keyof typeof SCREENS;
 
 /** Everything shown once a file is open. */
@@ -63,6 +64,7 @@ export function Workspace({ data, session }: { data: ReturnType<typeof useDataFi
 
   const subtitles: Record<Screen, string> = {
     dashboard: `Today is ${dayLabel(todayLocal())}`,
+    statistics: 'Totals and averages by year or month',
     analytics: 'Explore your money across any date range',
     transactions: `${records.transactions.length} transactions recorded`,
     subscriptions: 'Recurring payments',
@@ -134,6 +136,7 @@ export function Workspace({ data, session }: { data: ReturnType<typeof useDataFi
             />
           )}
           {screen === 'analytics' && <Analytics {...records} />}
+          {screen === 'statistics' && <Statistics transactions={records.transactions} reasons={records.reasons} />}
           {screen === 'transactions' && (
             <Transactions
               reasons={records.reasons}

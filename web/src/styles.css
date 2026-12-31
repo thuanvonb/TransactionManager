@@ -119,6 +119,18 @@ input.amount { min-height: 56px; font-size: 28px; font-weight: 700; }
 .days small { font-size: 11px; }
 .days strong { font-size: 17px; }
 
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 18px; align-items: start; }
+.table-heading { display: flex; flex-direction: column; gap: 2px; padding: 16px 20px 12px; }
+.scroll.tall { max-height: 560px; overflow: auto; }
+.tall th { position: sticky; top: 0; }
+tfoot td { border-top: 1px solid #cbd1dc; border-bottom: 0; font-weight: 700; }
+.tag { margin-left: 8px; font-weight: 400; }
+/* The reason names stay in view while the months scroll. */
+.frozen th:first-child, .frozen td:first-child { position: sticky; left: 0; border-right: 1px solid #e3e6ec; }
+.frozen td:first-child { background: #fff; }
+
+.segmented button { white-space: nowrap; }
+
 @media (max-width: 1000px) {
   .split { grid-template-columns: minmax(0, 1fr); }
 }
