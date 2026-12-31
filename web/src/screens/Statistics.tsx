@@ -29,7 +29,7 @@ export function Statistics(props: { transactions: Transaction[]; reasons: Reason
     yearly ? (column ?? '—') : MONTH_NAMES[i].slice(0, 3),
   );
   const netNote = !average
-    ? 'Income dated on or after the 25th counts toward the following month.'
+    ? 'Income dated on or after the 25th counts toward the following month. Upcoming months are not counted.'
     : yearly
       ? 'A typical month in each year. Upcoming months are left out.'
       : 'Each row is one month. The bottom row is the average month, without upcoming ones.';
@@ -41,6 +41,11 @@ export function Statistics(props: { transactions: Transaction[]; reasons: Reason
   ].join(' ');
   const reasonTitle = (what: 'expenses' | 'income') =>
     `${average ? 'Average' : 'Total'} ${what} by reason${yearly ? '' : ', by calendar month'}`;
+  let changeHeading: string | null = null;
+  if (yearly) {
+    const names = stats.compared?.map((number) => MONTH_NAMES[Number(number) - 1].slice(0, 3));
+    changeHeading = !names ? 'Change' : `Change (${names[0] === names[1] ? names[0] : names.join('–')})`;
+  }
   const totalLabel = !average ? 'Total' : yearly ? 'Per month' : 'Per year';
 
   return (
@@ -58,8 +63,9 @@ export function Statistics(props: { transactions: Transaction[]; reasons: Reason
           label: yearly ? row.key : monthLabel(row.key),
           tag: row.upcoming ? 'upcoming' : row.partial === null ? '' : `${row.partial} month${row.partial === 1 ? '' : 's'}`,
           amounts: row.amounts,
+          upcoming: row.upcoming,
         }))}
-        total={{ label: average ? 'Per month' : 'Total', amounts: stats.netTotal }}
+        total={{ label: average ? 'Per month' : 'Total to date', amounts: stats.netTotal }}
       />
       <ReasonTable
         title={reasonTitle('expenses')}
@@ -67,7 +73,7 @@ export function Statistics(props: { transactions: Transaction[]; reasons: Reason
         columns={columns}
         grid={stats.expenses}
         totalLabel={totalLabel}
-        change={yearly}
+        changeHeading={changeHeading}
       />
       <ReasonTable
         title={reasonTitle('income')}
@@ -75,7 +81,7 @@ export function Statistics(props: { transactions: Transaction[]; reasons: Reason
         columns={columns}
         grid={stats.income}
         totalLabel={totalLabel}
-        change={yearly}
+        changeHeading={changeHeading}
       />
     </>
   );
@@ -109,7 +115,7 @@ function PeriodTable(props: {
   title: string;
   note: string;
   heading: string;
-  rows: { key: string; label: string; tag: string; amounts: Amounts | null }[];
+  rows: { key: string; label: string; tag: string; amounts: Amounts | null; upcoming: boolean }[];
   total: { label: string; amounts: Amounts };
 }) {
   const cells = (amounts: Amounts | null) =>
@@ -141,7 +147,7 @@ function PeriodTable(props: {
           </thead>
           <tbody>
             {props.rows.map((row) => (
-              <tr key={row.key}>
+              <tr key={row.key} className={row.upcoming ? 'upcoming' : ''}>
                 <td className="strong nowrap">
                   {row.label}
                   {row.tag && <small className="muted tag">{row.tag}</small>}
@@ -162,13 +168,8 @@ function PeriodTable(props: {
   );
 }
 
-/** The change from the second-latest year to the latest. */
-function changeText(values: (number | null)[]): string {
-  const [before, after] = values.slice(-2);
-  if (!before || after === null) return '—';
-  const percent = Math.round(((after - before) / before) * 100);
-  return `${percent > 0 ? '+' : ''}${percent}%`;
-}
+const percent = (change: number | null) =>
+  change === null ? '—' : `${change > 0 ? '+' : ''}${change}%`;
 
 function ReasonTable(props: {
   title: string;
@@ -176,14 +177,15 @@ function ReasonTable(props: {
   columns: string[];
   grid: ReasonGrid;
   totalLabel: string;
-  change: boolean;
+  /** null when the table has no Change column. */
+  changeHeading: string | null;
 }) {
-  const cells = (values: (number | null)[]) => (
+  const cells = (values: (number | null)[], change: number | null) => (
     <>
       {values.map((value, i) => (
         <td className="number" key={i}>{cell(value)}</td>
       ))}
-      {props.change && <td className="number">{changeText(values)}</td>}
+      {props.changeHeading !== null && <td className="number">{percent(change)}</td>}
     </>
   );
   return (
@@ -197,21 +199,21 @@ function ReasonTable(props: {
               {props.columns.map((column, i) => (
                 <th className="number" key={i}>{column}</th>
               ))}
-              {props.change && <th className="number">Change</th>}
+              {props.changeHeading !== null && <th className="number nowrap">{props.changeHeading}</th>}
             </tr>
           </thead>
           <tbody>
             {props.grid.rows.map((row) => (
               <tr key={row.label}>
                 <td className="strong nowrap">{row.label}</td>
-                {cells(row.values)}
+                {cells(row.values, row.change)}
               </tr>
             ))}
           </tbody>
           <tfoot>
             <tr>
               <td>{props.totalLabel}</td>
-              {cells(props.grid.totals)}
+              {cells(props.grid.totals, props.grid.totalChange)}
             </tr>
           </tfoot>
         </table>

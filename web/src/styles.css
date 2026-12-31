@@ -130,6 +130,9 @@ tfoot td { border-top: 1px solid #cbd1dc; border-bottom: 0; font-weight: 700; }
 
 .segmented button { white-space: nowrap; }
 
+/* Shown, but counted in no total. */
+tr.upcoming td, tr.upcoming td.positive, tr.upcoming td.negative { color: #8a93a6; }
+
 @media (max-width: 1000px) {
   .split { grid-template-columns: minmax(0, 1fr); }
 }

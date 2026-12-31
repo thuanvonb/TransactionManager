@@ -23,9 +23,9 @@ describe('statistics by year', () => {
   const sums = statistics(rows, reasons, 'year', 'sum', '2026-03-15');
   const averages = statistics(rows, reasons, 'year', 'average', '2026-03-15');
 
-  it('adds up each year, newest first, without savings transfers', () => {
-    expect(sums.net.map(by)).toEqual([['2026', 700, 1000, -300], ['2025', 1000, 100, 900]]);
-    expect(sums.netTotal).toEqual({ income: 1700, expenses: 1100, net: 600 });
+  it('adds up each year, newest first, without savings transfers or upcoming months', () => {
+    expect(sums.net.map(by)).toEqual([['2026', 0, 1000, -1000], ['2025', 1000, 100, 900]]);
+    expect(sums.netTotal).toEqual({ income: 1000, expenses: 1100, net: -100 });
   });
 
   it('averages over recorded months, leaving upcoming ones out', () => {
@@ -36,10 +36,36 @@ describe('statistics by year', () => {
   it('lists reasons by the latest year, with empty columns for missing years', () => {
     expect(sums.columns).toEqual([null, '2025', '2026']);
     expect(sums.expenses.rows).toEqual([
-      { label: 'Food', values: [null, 100, 500] },
-      { label: 'Rent', values: [null, 0, 500] },
+      { label: 'Food', values: [null, 100, 500], change: null },
+      { label: 'Rent', values: [null, 0, 500], change: null },
     ]);
     expect(averages.expenses.totals).toEqual([null, 100, 500]);
+  });
+});
+
+describe('yearly change', () => {
+  const history = [
+    txn('2025-02-01', -100, 2), // history starts in February
+    txn('2025-03-01', -100, 2),
+    txn('2025-12-01', -900, 2), // no 2026 counterpart yet
+    txn('2026-01-01', -700, 2),
+    txn('2026-02-01', -150, 2),
+    txn('2026-03-01', -999, 2), // the current month is not finished
+  ];
+
+  it('compares the same finished months of the last two years', () => {
+    for (const agg of ['sum', 'average'] as const) {
+      const stats = statistics(history, reasons, 'year', agg, '2026-03-15');
+      expect(stats.compared).toEqual(['02', '02']);
+      expect(stats.expenses.rows[0].change).toBe(50);
+      expect(stats.expenses.totalChange).toBe(50);
+    }
+  });
+
+  it('has nothing to compare in January', () => {
+    const stats = statistics(history, reasons, 'year', 'sum', '2026-01-20');
+    expect(stats.compared).toBeNull();
+    expect(stats.expenses.totalChange).toBeNull();
   });
 });
 
@@ -52,6 +78,7 @@ describe('statistics by month', () => {
       ['2026-04', true], ['2026-02', false], ['2026-01', false], ['2025-12', false],
     ]);
     expect(sums.net[0].amounts?.income).toBe(700);
+    expect(sums.netTotal.income).toBe(1000);
     expect(averages.net[0].amounts).toBeNull();
   });
 
