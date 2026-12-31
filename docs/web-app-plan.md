@@ -58,7 +58,7 @@ Each step ends with something that can be checked.
 4. **Subscriptions.**
 5. **Savings accounts.**
 6. **Dashboard and analytics.** The five charts.
-7. **Release.** Static hosting over HTTPS, or run from `localhost`.
+7. **Release.** Runs from `localhost` with `run_web.bat`. Static hosting over HTTPS is not set up.
 
 ## Renewal interest
 

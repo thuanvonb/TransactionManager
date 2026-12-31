@@ -19,6 +19,21 @@ python index.py
 
 No build step is required — run directly with Python. The app launches maximized.
 
+## Web app
+
+`web/` is a React and TypeScript port that reads and writes the same SQLite file in desktop Chrome or Edge.
+See `docs/web-app-plan.md`.
+
+```bash
+./run_web.bat                 # build and serve on http://localhost:5173
+npm --prefix web run dev      # development server, same address
+npm --prefix web test         # unit tests
+npm --prefix web run build    # type-check and build
+```
+
+The web app upgrades the file to schema version 1 (`TransactionLog.kind`, `SavingAccount`), downloading a backup
+first. The PyQt app does not know about savings rows.
+
 ## Dependencies
 
 Core libraries (installed in `.venv/`):
