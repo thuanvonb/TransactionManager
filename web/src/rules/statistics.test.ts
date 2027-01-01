@@ -73,13 +73,19 @@ describe('statistics by month', () => {
   const sums = statistics(rows, reasons, 'month', 'sum', '2026-03-15');
   const averages = statistics(rows, reasons, 'month', 'average', '2026-03-15');
 
-  it('marks months still to come, and has no average for them', () => {
+  it('marks months still to come in the sums', () => {
     expect(sums.net.map((r) => [r.key, r.upcoming])).toEqual([
       ['2026-04', true], ['2026-02', false], ['2026-01', false], ['2025-12', false],
     ]);
     expect(sums.net[0].amounts?.income).toBe(700);
     expect(sums.netTotal.income).toBe(1000);
-    expect(averages.net[0].amounts).toBeNull();
+  });
+
+  it('averages each calendar month over the years that have it', () => {
+    expect(averages.net.map((r) => [r.key, r.years])).toEqual([['01', 1], ['02', 1], ['12', 1]]);
+    const twice = [txn('2025-01-05', -100, 2), txn('2026-01-05', -300, 2)];
+    const net = statistics(twice, reasons, 'month', 'average', '2026-03-15').net;
+    expect(net.map((r) => [r.key, r.years, r.amounts?.expenses])).toEqual([['01', 2, 200]]);
   });
 
   it('adds or averages each calendar month across years', () => {

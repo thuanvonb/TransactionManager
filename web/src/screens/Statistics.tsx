@@ -24,6 +24,8 @@ export function Statistics(props: { transactions: Transaction[]; reasons: Reason
   );
   const yearly = mode === 'year';
   const average = agg === 'average';
+  const byCalendarMonth = !yearly && average;
+  const plural = (count: number, unit: string) => `${count} ${unit}${count === 1 ? '' : 's'}`;
 
   const columns = stats.columns.map((column, i) =>
     yearly ? (column ?? '—') : MONTH_NAMES[i].slice(0, 3),
@@ -32,7 +34,7 @@ export function Statistics(props: { transactions: Transaction[]; reasons: Reason
     ? 'Income dated on or after the 25th counts toward the following month. Upcoming months are not counted.'
     : yearly
       ? 'A typical month in each year. Upcoming months are left out.'
-      : 'Each row is one month. The bottom row is the average month, without upcoming ones.';
+      : 'Each calendar month averaged across the years recorded. Upcoming months are left out.';
   const reasonNote = [
     yearly
       ? `${average ? 'Average per month in each year, including months with nothing.' : 'Total for each year.'} Largest in the latest year first.`
@@ -55,13 +57,21 @@ export function Statistics(props: { transactions: Transaction[]; reasons: Reason
         <Switch label="Show as" options={AGGS} value={agg} onChange={setAgg} />
       </div>
       <PeriodTable
-        title={!yearly ? 'Net by month' : average ? 'Average monthly net by year' : 'Net by year'}
+        title={
+          byCalendarMonth
+            ? 'Average net by calendar month'
+            : !yearly ? 'Net by month' : average ? 'Average monthly net by year' : 'Net by year'
+        }
         note={netNote}
-        heading={yearly ? 'Year' : 'Month'}
+        heading={yearly ? 'Year' : byCalendarMonth ? 'Calendar month' : 'Month'}
         rows={stats.net.map((row) => ({
           key: row.key,
-          label: yearly ? row.key : monthLabel(row.key),
-          tag: row.upcoming ? 'upcoming' : row.partial === null ? '' : `${row.partial} month${row.partial === 1 ? '' : 's'}`,
+          label: yearly ? row.key : byCalendarMonth ? MONTH_NAMES[Number(row.key) - 1] : monthLabel(row.key),
+          tag: row.upcoming
+            ? 'upcoming'
+            : row.years !== null
+              ? plural(row.years, 'year')
+              : row.partial !== null ? plural(row.partial, 'month') : '',
           amounts: row.amounts,
           upcoming: row.upcoming,
         }))}

@@ -13,11 +13,13 @@ export interface Amounts {
 }
 
 export interface PeriodRow {
-  /** A year (YYYY) or a month (YYYY-MM). */
+  /** A year (YYYY), a month (YYYY-MM), or in the monthly average a calendar month (01 to 12). */
   key: string;
   upcoming: boolean;
   /** How many months a yearly average covers, when that is less than 12. */
   partial: number | null;
+  /** How many years a calendar month is averaged over. */
+  years: number | null;
   /** null in an average over nothing but upcoming months. */
   amounts: Amounts | null;
 }
@@ -95,7 +97,14 @@ export function statistics(
     return entries.filter((e) => wanted.has(e.month));
   };
 
-  const net = (mode === 'year' ? years : months)
+  // Each calendar month that has been recorded, averaged over the years that have it.
+  const calendar = CALENDAR.flatMap((number): PeriodRow[] => {
+    const keys = done.filter((m) => m.slice(5, 7) === number);
+    if (!keys.length) return [];
+    const row = { key: number, upcoming: false, partial: null, years: keys.length };
+    return [{ ...row, amounts: amounts(within(keys), keys.length) }];
+  });
+  const periods = (mode === 'year' ? years : months)
     .map((key): PeriodRow => {
       const all = mode === 'year' ? months.filter((m) => m.startsWith(key)) : [key];
       const upcoming = all.every((m) => m > current);
@@ -106,10 +115,12 @@ export function statistics(
         key,
         upcoming,
         partial: perMonth && keys.length < 12 ? keys.length : null,
+        years: null,
         amounts: keys.length ? amounts(within(keys), perMonth ? keys.length : 1) : null,
       };
     })
     .reverse();
+  const net = mode === 'month' && average ? calendar : periods;
 
   const lastYears: (string | null)[] = doneYears.slice(-3);
   while (lastYears.length < 3) lastYears.unshift(null);
